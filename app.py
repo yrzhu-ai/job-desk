@@ -69,7 +69,7 @@ WARN = "#f2b544"
 BAD = "#ff6d7d"
 LINE = "#313c52"
 HEADING = "#2a384c"
-VERSION = "1.0.22"
+VERSION = "1.0.23"
 FONT = ("Microsoft YaHei UI", 10)
 FONT_SMALL = ("Microsoft YaHei UI", 9)
 FONT_TITLE = ("Microsoft YaHei UI", 18, "bold")
@@ -194,6 +194,31 @@ def _setup_gap(error: str) -> bool:
 _BUBBLE = None
 KEY_COLOR = "#010101"
 PX_PER_METRE = 400.0  # the pet is ~200 px tall, i.e. roughly half a metre
+
+
+def _start_watchdog(app: "App") -> None:
+    """If the UI stops responding for 15s, dump every thread to freeze.log."""
+
+    def run() -> None:
+        path = Path(os.environ.get("APPDATA") or ".") / "LinuxJobDesk" / "freeze.log"
+        while True:
+            time.sleep(5)
+            if not getattr(app, "alive", False):
+                return
+            beat = getattr(app, "_beat", 0.0)
+            if time.time() - beat < 15:
+                continue
+            try:
+                with path.open("a", encoding="utf-8") as handle:
+                    handle.write(time.strftime("\n[%Y-%m-%d %H:%M:%S] 界面 15 秒无响应\n"))
+                    for thread_id, frame in sys._current_frames().items():
+                        handle.write(f"--- thread {thread_id}\n")
+                        handle.write("".join(traceback.format_stack(frame)))
+            except OSError:
+                pass
+            app._beat = time.time()
+
+    threading.Thread(target=run, daemon=True).start()
 
 
 class FloatBall(tk.Toplevel):
@@ -2139,6 +2164,8 @@ class App(tk.Tk):
         self._build()
         i18n.apply(self)
         self.ball = FloatBall(self)
+        self._beat = time.time()
+        self.after(1000, self._beat_tick)
         self.after(300, self._poll_tray)
         try:
             self.geometry(self.store.data.get("geometry") or "1180x720")
@@ -3166,6 +3193,19 @@ class App(tk.Tk):
             except tk.TclError:
                 return
         self._in_ball = True
+        # Close leftover modal dialogs, otherwise their grab blocks all input.
+        for child in list(self.winfo_children()):
+            if child is getattr(self, "ball", None):
+                continue
+            if isinstance(child, tk.Toplevel):
+                try:
+                    child.grab_release()
+                except tk.TclError:
+                    pass
+                try:
+                    child.destroy()
+                except tk.TclError:
+                    pass
         try:
             self.store.data["geometry"] = self.geometry()
             self.store.save()
@@ -3784,6 +3824,14 @@ class App(tk.Tk):
         self._update_banner()
         self._update_tab_styles()
         self.redraw()
+
+    def _beat_tick(self) -> None:
+        self._beat = time.time()
+        if self.alive:
+            try:
+                self.after(1000, self._beat_tick)
+            except tk.TclError:
+                pass
 
     def redraw(self) -> None:
         if not self._ready:
@@ -4456,6 +4504,7 @@ def main() -> None:
                 return
             store, name = logged
             app = App(store=store, user_name=name)
+            _start_watchdog(app)
             app.mainloop()
             if not getattr(app, "restart_login", False):
                 return
