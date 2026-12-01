@@ -5,6 +5,14 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.23] - 2026-12-01
+
+### Fixed
+- 缩到托盘/桌宠时，残留的设置/账号/更新弹窗会因为模态锁把整个程序卡住（表现为"卡死、关不掉"）。现在收起前会自动关闭这些窗口并释放锁。
+
+### Added
+- 看门狗：界面连续 15 秒无响应时，把全部线程调用栈写入 `%APPDATA%\LinuxJobDesk\freeze.log`，便于定位卡死原因。
+
 ## [1.0.22] - 2026-11-28
 
 ### Added
